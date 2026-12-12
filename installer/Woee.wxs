@@ -1,7 +1,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="x97 Aperture Citadel"
            Manufacturer="Aperture Citadel"
-           Version="1.0.4.0"
+           Version="1.0.5.0"
            UpgradeCode="3D8E5A41-7B2C-4F9D-A6E0-1C5B9F2D7E83"
            Scope="perMachine"
            InstallerVersion="500"
@@ -11,7 +11,6 @@
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="WoeeIcon" SourceFile="..\Assets\woee.ico" />
-    <Icon Id="DesktopIcon" SourceFile="..\Assets\desktop.ico" />
     <Property Id="ARPPRODUCTICON" Value="WoeeIcon" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -29,7 +28,7 @@
                   Description="Launch the x97 Aperture Citadel desktop layer"
                   Target="[INSTALLFOLDER]Woee.exe"
                   Arguments="layer"
-                  Icon="DesktopIcon"
+                  Icon="WoeeIcon"
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKCU" Key="Software\Aperture Citadel\Woee" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>

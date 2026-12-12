@@ -49,6 +49,7 @@ internal sealed class LayerApp : ApplicationContext
     private FileVerifier? _verifier;
     private readonly System.Windows.Forms.Timer _weatherTimer = new() { Interval = 15 * 60 * 1000 };
     private readonly PreviewForm _preview;
+    private readonly NewDesktopTip _newDesktopTip;
     private readonly HashSet<int> _pressed = new();
     private Native.LowLevelKeyboardProc? _hookProc;
     private IntPtr _hook;
@@ -67,6 +68,7 @@ internal sealed class LayerApp : ApplicationContext
             Native.ActivateWindow(hwnd);
             HidePreview();
         });
+        _newDesktopTip = new NewDesktopTip();
         _refreshTimer.Tick += (_, _) => Refresh();
         _hoverTimer.Tick += (_, _) => UpdateHover();
         _trayTimer.Tick += (_, _) => ScanTray();
@@ -221,6 +223,7 @@ internal sealed class LayerApp : ApplicationContext
         }
 
         _preview.Close();
+        _newDesktopTip.Close();
         foreach (var bar in _bars)
         {
             bar.SearchField?.Close();
@@ -328,6 +331,20 @@ internal sealed class LayerApp : ApplicationContext
 
         var cursor = Cursor.Position;
         long now = Environment.TickCount64;
+
+        var newDesktopBar = _bars.FirstOrDefault(b => b.NewDesktopScreenRect.Contains(cursor));
+        if (newDesktopBar != null)
+        {
+            if (!_newDesktopTip.Visible)
+            {
+                _newDesktopTip.ShowAbove(newDesktopBar.NewDesktopScreenRect, newDesktopBar.UiScale);
+            }
+        }
+        else
+        {
+            _newDesktopTip.HideTip();
+        }
+
         if (_preview.Visible && _preview.Bounds.Contains(cursor))
         {
             _lastHoverTick = now;
@@ -683,6 +700,9 @@ internal sealed class BarForm : Form
         var entry = _groupRects.FirstOrDefault(r => r.Group.Key == group.Key);
         return new Rectangle(BarBounds.X + entry.Rect.X, BarBounds.Y, entry.Rect.Width, entry.Rect.Height);
     }
+
+    public Rectangle NewDesktopScreenRect =>
+        new(BarBounds.X + _newDesktopRect.X, BarBounds.Y + _newDesktopRect.Y, _newDesktopRect.Width, _newDesktopRect.Height);
 
     public void Render()
     {
