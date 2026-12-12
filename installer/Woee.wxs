@@ -1,7 +1,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="x97 Aperture Citadel"
            Manufacturer="Aperture Citadel"
-           Version="1.0.2.0"
+           Version="1.0.3.0"
            UpgradeCode="3D8E5A41-7B2C-4F9D-A6E0-1C5B9F2D7E83"
            Scope="perMachine"
            InstallerVersion="500"
