@@ -874,7 +874,7 @@ internal sealed class BarForm : Form
         int gap = Math.Max(1, (int)(_startRect.Height * 0.03));
         int total = size * 2 + gap;
         int x0 = _startRect.X + (_startRect.Width - total) / 2;
-        int y0 = _startRect.Y + S(3);
+        int y0 = _startRect.Y + S(6);
         var glyph = new Rectangle(x0, y0, total, total);
         using (var brush = new LinearGradientBrush(glyph, Color.FromArgb(240, 225, 225, 225), Color.FromArgb(240, 40, 40, 44), LinearGradientMode.Vertical))
         {
