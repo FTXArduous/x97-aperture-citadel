@@ -1390,6 +1390,7 @@ internal sealed class PreviewForm : Form
 internal sealed class SearchBox : Form
 {
     private readonly TextBox _box;
+    private readonly SearchResultsForm _results;
 
     public SearchBox(Form owner)
     {
@@ -1401,6 +1402,8 @@ internal sealed class SearchBox : Form
         TopMost = true;
         BackColor = Color.FromArgb(30, 30, 34);
         Padding = new Padding(8, 7, 8, 7);
+
+        _results = new SearchResultsForm(OpenHit);
 
         _box = new TextBox
         {
@@ -1417,12 +1420,25 @@ internal sealed class SearchBox : Form
             _box.TabStop = true;
             _box.Focus();
         };
+        _box.TextChanged += (_, _) => RefreshResults();
         _box.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
             {
                 e.SuppressKeyPress = true;
-                RunWindowsSearch(_box.Text.Trim());
+                if (_results.SelectedHit is { } hit)
+                {
+                    OpenHit(hit);
+                }
+                else
+                {
+                    RunWindowsSearch(_box.Text.Trim());
+                }
+            }
+            else if (e.KeyCode == Keys.Up || e.KeyCode == Keys.Down)
+            {
+                e.SuppressKeyPress = true;
+                _results.MoveSelection(e.KeyCode == Keys.Up ? -1 : 1);
             }
             else if (e.KeyCode == Keys.Escape)
             {
@@ -1439,6 +1455,33 @@ internal sealed class SearchBox : Form
     {
         base.OnResize(e);
         CenterBox();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        base.OnFormClosed(e);
+        _results.Close();
+    }
+
+    private void RefreshResults()
+    {
+        string query = _box.Text.Trim();
+        var hits = query.Length == 0 ? new List<SearchHit>() : AppSearch.Find(query);
+        if (hits.Count == 0)
+        {
+            _results.HideResults();
+            return;
+        }
+
+        float scale = Owner is BarForm bar ? bar.UiScale : 1f;
+        _results.ShowFor(hits, Bounds, scale);
+    }
+
+    private void OpenHit(SearchHit hit)
+    {
+        _results.HideResults();
+        _box.Clear();
+        AppSearch.Open(hit);
     }
 
     private void CenterBox()
