@@ -51,6 +51,7 @@ internal sealed class LayerApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _strobeTimer = new() { Interval = 1000 / 24 };
     private readonly System.Windows.Forms.Timer _blendTimer = new() { Interval = 1000 / 48 };
     private readonly System.Windows.Forms.Timer _mixTimer = new() { Interval = 1000 / 24 };
+    private readonly System.Windows.Forms.Timer _bubbleTimer = new() { Interval = 1000 / 24 };
     private readonly PreviewForm _preview;
     private readonly NewDesktopTip _newDesktopTip;
     private readonly HashSet<int> _pressed = new();
@@ -79,12 +80,26 @@ internal sealed class LayerApp : ApplicationContext
         _strobeTimer.Tick += (_, _) => RenderStrobe();
         _blendTimer.Tick += (_, _) => RenderBlend();
         _mixTimer.Tick += (_, _) => RenderMix();
+        _bubbleTimer.Tick += (_, _) => RenderBubbles();
     }
 
     private void RenderMix()
     {
         // Strobe and blend timers already redraw the bars while they are on.
-        if (!Appearance.MixEnabled || Appearance.MetalEnabled || Appearance.StrobeEnabled || Appearance.BlendEnabled)
+        if (!Appearance.MixEnabled || Appearance.StrobeEnabled || Appearance.BlendEnabled)
+        {
+            return;
+        }
+
+        foreach (var bar in _bars)
+        {
+            bar.Render();
+        }
+    }
+
+    private void RenderBubbles()
+    {
+        if (Appearance.BubbleAmount <= 0)
         {
             return;
         }
@@ -172,6 +187,7 @@ internal sealed class LayerApp : ApplicationContext
         _strobeTimer.Start();
         _blendTimer.Start();
         _mixTimer.Start();
+        _bubbleTimer.Start();
         _ = RefreshWeatherAsync();
     }
 
@@ -265,6 +281,7 @@ internal sealed class LayerApp : ApplicationContext
         _strobeTimer.Stop();
         _blendTimer.Stop();
         _mixTimer.Stop();
+        _bubbleTimer.Stop();
         _timing?.Dispose();
         _timing = null;
         _verifier?.Dispose();
@@ -778,6 +795,7 @@ internal sealed class BarForm : Form
                 g.Clear(Color.Transparent);
                 DrawBackground(g, width, height);
                 DrawEdgeStrips(g, width, height);
+                DrawBubbles(g, width, height);
                 DrawWeather(g);
                 DrawNotifications(g);
                 DrawStart(g);
@@ -907,32 +925,39 @@ internal sealed class BarForm : Form
         Color dark = Shift(main, -24);
         var mode = Appearance.Direction == GradientDirection.Vertical ? LinearGradientMode.Vertical : LinearGradientMode.Horizontal;
 
-        if (Appearance.MetalEnabled)
+        // Layers: the base is the 14-color mix, else the main-color gradient (if on). Metal plates sit on top at the same alpha.
+        bool baseDrawn = false;
+        if (Appearance.MixEnabled)
         {
-            MetalTexture.Draw(g, rect, alpha, Appearance.MetalStyle);
+            ColorMix.Draw(g, rect, alpha, Appearance.MixDivision);
+            baseDrawn = true;
         }
-        else
-        using (var gradient = new LinearGradientBrush(rect, Color.Black, Color.Black, mode))
+        else if (Appearance.MainColorEnabled)
         {
-            if (Appearance.MixEnabled)
+            using var gradient = new LinearGradientBrush(rect, Color.Black, Color.Black, mode);
+            gradient.InterpolationColors = new ColorBlend
             {
-                ColorMix.Draw(g, rect, alpha, Appearance.MixDivision);
-            }
-            else
-            {
-                gradient.InterpolationColors = new ColorBlend
+                Positions = new[] { 0f, 0.5f, 1f },
+                Colors = new[]
                 {
-                    Positions = new[] { 0f, 0.5f, 1f },
-                    Colors = new[]
-                    {
-                        Color.FromArgb(alpha, light),
-                        Color.FromArgb(alpha, main),
-                        Color.FromArgb(alpha, dark),
-                    },
-                };
-                g.FillRectangle(gradient, rect);
-            }
+                    Color.FromArgb(alpha, light),
+                    Color.FromArgb(alpha, main),
+                    Color.FromArgb(alpha, dark),
+                },
+            };
+            g.FillRectangle(gradient, rect);
+            baseDrawn = true;
         }
+
+        if (Appearance.MetalEnabled && Appearance.GlassEnabled)
+        {
+            MetalTexture.DrawGlass(g, rect, alpha, Appearance.GlassSeed, fillBase: !baseDrawn);
+        }
+        else if (Appearance.MetalEnabled)
+        {
+            MetalTexture.Draw(g, rect, alpha, Appearance.MetalStyle, fillBase: !baseDrawn);
+        }
+
 
         using (var sheen = new LinearGradientBrush(rect, Color.FromArgb(28, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
         {
@@ -946,6 +971,47 @@ internal sealed class BarForm : Form
         Color accent = Appearance.MainColor;
         g.DrawImageUnscaled(EdgeStripBitmap(width, accent, outerIsTop: true), 0, 0);
         g.DrawImageUnscaled(EdgeStripBitmap(width, accent, outerIsTop: false), 0, height - EdgeStripHeight);
+    }
+
+    // Bubbles rise along seeded lanes. Each uses the edge strip's palette: the accent on the rim,
+    // and a gray-to-accent horizontal blend in the core, at the same 21% alpha as the edge strips.
+    private static void DrawBubbles(Graphics g, int width, int height)
+    {
+        int amount = Appearance.BubbleAmount;
+        if (amount <= 0 || width <= 0)
+        {
+            return;
+        }
+
+        Color accent = Appearance.MainColor;
+        var gray = Color.FromArgb(128, 128, 128);
+        double seconds = Environment.TickCount64 / 1000.0;
+        int count = Math.Max(1, amount * 60 / 100);
+        for (int i = 0; i < count; i++)
+        {
+            var random = new Random(i * 7919 + 101);
+            double lane = random.NextDouble();
+            double radius = 1.5 + random.NextDouble() * 2.5;
+            double speed = 8 + random.NextDouble() * 14;
+            double phase = random.NextDouble();
+            double wobble = random.NextDouble() * Math.PI * 2;
+
+            double travel = height + radius * 4;
+            double rise = (seconds * speed / travel + phase) % 1.0;
+            double y = height + radius * 2 - rise * travel;
+            double x = lane * width + Math.Sin(seconds * 0.7 + wobble) * 2.0;
+
+            double horizontal = Math.Clamp(x / width, 0, 1);
+            Color core = horizontal < 0.5
+                ? Blend(gray, accent, horizontal * 2)
+                : Blend(accent, gray, (horizontal - 0.5) * 2);
+
+            using var rim = new SolidBrush(Color.FromArgb(EdgeStripAlpha, accent));
+            g.FillEllipse(rim, (float)(x - radius), (float)(y - radius), (float)(radius * 2), (float)(radius * 2));
+            double inner = radius * 0.55;
+            using var center = new SolidBrush(Color.FromArgb(EdgeStripAlpha, core));
+            g.FillEllipse(center, (float)(x - inner), (float)(y - inner), (float)(inner * 2), (float)(inner * 2));
+        }
     }
 
     private const int EdgeStripHeight = 3;

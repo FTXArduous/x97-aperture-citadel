@@ -32,12 +32,13 @@ internal static class MetalTexture
     // Shape geometry in fractions of the bar: X and Width are of the bar width, Y and Height of its height.
     private readonly record struct Plate(double X, double Width, double Height, double Slant, double TopNarrow, bool Trapezoid, double Tone);
 
-    public static void Draw(Graphics g, Rectangle rect, int alpha, int style)
+    public static void Draw(Graphics g, Rectangle rect, int alpha, int style, bool fillBase)
     {
         style = Math.Clamp(style, 0, StyleCount - 1);
         Color baseTone = BaseTones[style];
-        using (var baseBrush = new SolidBrush(Color.FromArgb(alpha, baseTone)))
+        if (fillBase)
         {
+            using var baseBrush = new SolidBrush(Color.FromArgb(alpha, baseTone));
             g.FillRectangle(baseBrush, rect);
         }
 
@@ -49,6 +50,83 @@ internal static class MetalTexture
         }
 
         g.SmoothingMode = previous;
+    }
+
+    // Mookeizel's glass: 256 seeded leaded-glass layouts. Panes have hard edges and dark leads, and each pane takes a different metal tone.
+    public const int GlassCount = 256;
+
+    private readonly record struct Pane(PointF[] Outline, Color Tone);
+
+    private static readonly Dictionary<int, List<Pane>> GlassCache = new();
+
+    public static void DrawGlass(Graphics g, Rectangle rect, int alpha, int seed, bool fillBase)
+    {
+        seed = Math.Clamp(seed, 0, GlassCount - 1);
+        if (fillBase)
+        {
+            using var baseBrush = new SolidBrush(Color.FromArgb(alpha, BaseTones[seed % StyleCount]));
+            g.FillRectangle(baseBrush, rect);
+        }
+
+        using var lead = new Pen(Color.FromArgb(alpha, 16, 16, 18), 2f);
+        var previous = g.SmoothingMode;
+        g.SmoothingMode = SmoothingMode.None;
+        foreach (var pane in Glass(seed))
+        {
+            var points = pane.Outline.Select(p => new PointF(rect.Left + p.X * rect.Width, rect.Top + p.Y * rect.Height)).ToArray();
+            using var brush = new SolidBrush(Color.FromArgb(alpha, pane.Tone));
+            g.FillPolygon(brush, points);
+            g.DrawPolygon(lead, points);
+        }
+
+        g.SmoothingMode = previous;
+    }
+
+    // Fractional outlines (0..1 of the bar) on a jittered grid. Shared vertices keep the panes joined.
+    private static List<Pane> Glass(int seed)
+    {
+        if (GlassCache.TryGetValue(seed, out var panes))
+        {
+            return panes;
+        }
+
+        var random = new Random(seed * 104729 + 3);
+        int cols = 7 + seed % 10;
+        const int rows = 2;
+        var vertices = new PointF[cols + 1, rows + 1];
+        for (int i = 0; i <= cols; i++)
+        {
+            for (int j = 0; j <= rows; j++)
+            {
+                double fx = i / (double)cols;
+                double fy = j / (double)rows;
+                if (i > 0 && i < cols)
+                {
+                    fx += (random.NextDouble() - 0.5) / cols * 0.9;
+                }
+
+                if (j > 0 && j < rows)
+                {
+                    fy += (random.NextDouble() - 0.5) / rows * 0.8;
+                }
+
+                vertices[i, j] = new PointF((float)fx, (float)fy);
+            }
+        }
+
+        panes = new List<Pane>(cols * rows);
+        for (int i = 0; i < cols; i++)
+        {
+            for (int j = 0; j < rows; j++)
+            {
+                var outline = new[] { vertices[i, j], vertices[i + 1, j], vertices[i + 1, j + 1], vertices[i, j + 1] };
+                Color tone = Shade(BaseTones[random.Next(StyleCount)], 0.7 + random.NextDouble() * 0.6);
+                panes.Add(new Pane(outline, tone));
+            }
+        }
+
+        GlassCache[seed] = panes;
+        return panes;
     }
 
     private static List<Plate> Plates(int style)

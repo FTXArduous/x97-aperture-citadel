@@ -27,6 +27,8 @@ internal static class Appearance
 
     public static GradientDirection Direction { get; private set; } = GradientDirection.Horizontal;
 
+    public static bool MainColorEnabled { get; private set; } = true;
+
     public static bool StrobeEnabled { get; private set; }
 
     public static bool BlendEnabled { get; private set; }
@@ -38,6 +40,13 @@ internal static class Appearance
     public static bool MetalEnabled { get; private set; }
 
     public static int MetalStyle { get; private set; }
+
+    public static bool GlassEnabled { get; private set; }
+
+    public static int GlassSeed { get; private set; }
+
+    // Bubble density, 0 to 100. Zero turns the effect off.
+    public static int BubbleAmount { get; private set; }
 
     private static readonly bool[] MixColorOn = Enumerable.Repeat(true, ColorMix.DefaultPalette.Length).ToArray();
 
@@ -62,6 +71,13 @@ internal static class Appearance
         Opacity = Math.Clamp(opacity, 0, 255);
         MainColor = mainColor;
         Direction = direction;
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetMainColorEnabled(bool enabled)
+    {
+        MainColorEnabled = enabled;
         Save();
         Changed?.Invoke();
     }
@@ -121,6 +137,27 @@ internal static class Appearance
         Changed?.Invoke();
     }
 
+    public static void SetGlass(bool enabled)
+    {
+        GlassEnabled = enabled;
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetGlassSeed(int seed)
+    {
+        GlassSeed = Math.Clamp(seed, 0, MetalTexture.GlassCount - 1);
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetBubbles(int amount)
+    {
+        BubbleAmount = Math.Clamp(amount, 0, 100);
+        Save();
+        Changed?.Invoke();
+    }
+
     private static void Load()
     {
         try
@@ -156,6 +193,9 @@ internal static class Appearance
                         break;
                     case "direction" when Enum.TryParse(parts[1], out GradientDirection direction):
                         Direction = direction;
+                        break;
+                    case "maincolor":
+                        MainColorEnabled = parts[1].Trim() == "1";
                         break;
                     case "strobe":
                         StrobeEnabled = parts[1].Trim() == "1";
@@ -200,6 +240,15 @@ internal static class Appearance
                     case "metalstyle" when int.TryParse(parts[1], out int metalStyle):
                         MetalStyle = Math.Clamp(metalStyle, 0, MetalTexture.StyleCount - 1);
                         break;
+                    case "glass":
+                        GlassEnabled = parts[1].Trim() == "1";
+                        break;
+                    case "glassseed" when int.TryParse(parts[1], out int glassSeed):
+                        GlassSeed = Math.Clamp(glassSeed, 0, MetalTexture.GlassCount - 1);
+                        break;
+                    case "bubbles" when int.TryParse(parts[1], out int bubbles):
+                        BubbleAmount = Math.Clamp(bubbles, 0, 100);
+                        break;
                 }
             }
         }
@@ -217,12 +266,16 @@ internal static class Appearance
             $"opacity={Opacity}",
             $"color={MainColor.R},{MainColor.G},{MainColor.B}",
             $"direction={Direction}",
+            $"maincolor={(MainColorEnabled ? 1 : 0)}",
             $"strobe={(StrobeEnabled ? 1 : 0)}",
             $"blend={(BlendEnabled ? 1 : 0)}",
             $"mix={(MixEnabled ? 1 : 0)}",
             $"division={MixDivision}",
             $"metal={(MetalEnabled ? 1 : 0)}",
             $"metalstyle={MetalStyle}",
+            $"glass={(GlassEnabled ? 1 : 0)}",
+            $"glassseed={GlassSeed}",
+            $"bubbles={BubbleAmount}",
             $"mixcolors={new string(MixColorOn.Select(on => on ? '1' : '0').ToArray())}",
             $"mixpalette={string.Join(",", MixPalette.Select(c => (c.R << 16 | c.G << 8 | c.B).ToString("X6")))}",
         });
@@ -235,7 +288,10 @@ internal sealed class AppearanceForm : Form
 
     private readonly TrackBar _opacitySlider = new() { Minimum = 0, Maximum = 255, TickFrequency = 32, Width = 260 };
     private readonly Label _opacityValue = new() { AutoSize = true };
+    private readonly TrackBar _bubbleSlider = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 260 };
+    private readonly Label _bubbleValue = new() { AutoSize = true };
     private readonly Button _colorButton = new() { Text = "Main color...", Width = 130 };
+    private readonly CheckBox _mainBox = new() { Text = "On", AutoSize = true };
     private readonly ComboBox _directionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
     private readonly CheckBox _strobeBox = new() { Text = "On", AutoSize = true };
     private readonly CheckBox _blendBox = new() { Text = "On", AutoSize = true };
@@ -245,6 +301,10 @@ internal sealed class AppearanceForm : Form
     private readonly Button _metalPrev = new() { Text = "<", Width = 36 };
     private readonly Button _metalNext = new() { Text = ">", Width = 36 };
     private readonly Label _metalLabel = new() { AutoSize = true, Width = 90, TextAlign = ContentAlignment.MiddleCenter };
+    private readonly CheckBox _glassBox = new() { Text = "On", AutoSize = true };
+    private readonly Button _glassPrev = new() { Text = "<", Width = 36 };
+    private readonly Button _glassNext = new() { Text = ">", Width = 36 };
+    private readonly Label _glassLabel = new() { AutoSize = true, Width = 110, TextAlign = ContentAlignment.MiddleCenter };
     private readonly Button[] _swatches = new Button[ColorMix.DefaultPalette.Length];
     private readonly ToolTip _swatchTip = new();
     private Color _mainColor;
@@ -279,7 +339,12 @@ internal sealed class AppearanceForm : Form
         opacityRow.Controls.Add(_opacityValue);
         layout.Controls.Add(opacityRow, 1, 0);
         layout.Controls.Add(new Label { Text = "Main color", AutoSize = true }, 0, 1);
-        layout.Controls.Add(_colorButton, 1, 1);
+        var colorRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+        _mainBox.ForeColor = Color.White;
+        _mainBox.Checked = Appearance.MainColorEnabled;
+        colorRow.Controls.Add(_colorButton);
+        colorRow.Controls.Add(_mainBox);
+        layout.Controls.Add(colorRow, 1, 1);
         layout.Controls.Add(new Label { Text = "Gradient", AutoSize = true }, 0, 2);
         layout.Controls.Add(_directionBox, 1, 2);
         layout.Controls.Add(new Label { Text = "Clock strobe", AutoSize = true }, 0, 3);
@@ -316,6 +381,21 @@ internal sealed class AppearanceForm : Form
         metalRow.Controls.Add(_metalNext);
         layout.Controls.Add(metalRow, 1, 8);
         UpdateMetalLabel();
+        layout.Controls.Add(new Label { Text = "Mookeizel's glass", AutoSize = true }, 0, 9);
+        _glassBox.ForeColor = Color.White;
+        _glassBox.Checked = Appearance.GlassEnabled;
+        layout.Controls.Add(_glassBox, 1, 9);
+        layout.Controls.Add(new Label { Text = "Glass pattern", AutoSize = true }, 0, 10);
+        var glassRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+        _glassPrev.FlatStyle = FlatStyle.Flat;
+        _glassNext.FlatStyle = FlatStyle.Flat;
+        _glassPrev.FlatAppearance.BorderColor = Color.FromArgb(120, 120, 120);
+        _glassNext.FlatAppearance.BorderColor = Color.FromArgb(120, 120, 120);
+        glassRow.Controls.Add(_glassPrev);
+        glassRow.Controls.Add(_glassLabel);
+        glassRow.Controls.Add(_glassNext);
+        layout.Controls.Add(glassRow, 1, 10);
+        UpdateGlassLabel();
 
         var swatchGrid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = new Padding(16, 0, 0, 0) };
         var swatchTitle = new Label { Text = "Mix colors (14)", AutoSize = true, ForeColor = Color.White };
@@ -349,9 +429,24 @@ internal sealed class AppearanceForm : Form
 
         UpdateSwatches();
         var root = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-        root.Controls.Add(layout);
+        var leftColumn = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        var bubbleRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+        _bubbleSlider.Value = Appearance.BubbleAmount;
+        bubbleRow.Controls.Add(new Label { Text = "Bubbles", AutoSize = true, Width = 90 });
+        bubbleRow.Controls.Add(_bubbleSlider);
+        bubbleRow.Controls.Add(_bubbleValue);
+        leftColumn.Controls.Add(bubbleRow);
+        leftColumn.Controls.Add(layout);
+        root.Controls.Add(leftColumn);
         root.Controls.Add(swatchGrid);
         Controls.Add(root);
+
+        _bubbleSlider.ValueChanged += (_, _) =>
+        {
+            Appearance.SetBubbles(_bubbleSlider.Value);
+            _bubbleValue.Text = $"{_bubbleSlider.Value}%";
+        };
+        _bubbleValue.Text = $"{_bubbleSlider.Value}%";
 
         _opacitySlider.ValueChanged += (_, _) => Apply();
         _directionBox.SelectedIndexChanged += (_, _) => Apply();
@@ -362,6 +457,10 @@ internal sealed class AppearanceForm : Form
         _metalBox.CheckedChanged += (_, _) => Appearance.SetMetal(_metalBox.Checked);
         _metalPrev.Click += (_, _) => StepMetal(-1);
         _metalNext.Click += (_, _) => StepMetal(1);
+        _glassBox.CheckedChanged += (_, _) => Appearance.SetGlass(_glassBox.Checked);
+        _glassPrev.Click += (_, _) => StepGlass(-1);
+        _glassNext.Click += (_, _) => StepGlass(1);
+        _mainBox.CheckedChanged += (_, _) => Appearance.SetMainColorEnabled(_mainBox.Checked);
         _colorButton.Click += (_, _) => PickColor();
         UpdateOpacityLabel();
         UpdateColorButton();
@@ -444,6 +543,18 @@ internal sealed class AppearanceForm : Form
     private void UpdateMetalLabel()
     {
         _metalLabel.Text = $"Style {Appearance.MetalStyle + 1} of {MetalTexture.StyleCount}";
+    }
+
+    private void StepGlass(int step)
+    {
+        int count = MetalTexture.GlassCount;
+        Appearance.SetGlassSeed((Appearance.GlassSeed + step + count) % count);
+        UpdateGlassLabel();
+    }
+
+    private void UpdateGlassLabel()
+    {
+        _glassLabel.Text = $"Glass {Appearance.GlassSeed + 1} of {MetalTexture.GlassCount}";
     }
 
     private void UpdateOpacityLabel()
