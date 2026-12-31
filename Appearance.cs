@@ -48,6 +48,9 @@ internal static class Appearance
     // Bubble density, 0 to 100. Zero turns the effect off.
     public static int BubbleAmount { get; private set; }
 
+    // karrahhtru strength, 0 to 100. One value drives the corner opacity, vertical pipe shading and 45 degree sheen.
+    public static int KarrahhtruAmount { get; private set; }
+
     private static readonly bool[] MixColorOn = Enumerable.Repeat(true, ColorMix.DefaultPalette.Length).ToArray();
 
     // Editable copy of the 14 mix colors; starts from the defaults.
@@ -158,6 +161,13 @@ internal static class Appearance
         Changed?.Invoke();
     }
 
+    public static void SetKarrahhtru(int amount)
+    {
+        KarrahhtruAmount = Math.Clamp(amount, 0, 100);
+        Save();
+        Changed?.Invoke();
+    }
+
     private static void Load()
     {
         try
@@ -249,6 +259,9 @@ internal static class Appearance
                     case "bubbles" when int.TryParse(parts[1], out int bubbles):
                         BubbleAmount = Math.Clamp(bubbles, 0, 100);
                         break;
+                    case "karrahhtru" when int.TryParse(parts[1], out int karrahhtru):
+                        KarrahhtruAmount = Math.Clamp(karrahhtru, 0, 100);
+                        break;
                 }
             }
         }
@@ -276,6 +289,7 @@ internal static class Appearance
             $"glass={(GlassEnabled ? 1 : 0)}",
             $"glassseed={GlassSeed}",
             $"bubbles={BubbleAmount}",
+            $"karrahhtru={KarrahhtruAmount}",
             $"mixcolors={new string(MixColorOn.Select(on => on ? '1' : '0').ToArray())}",
             $"mixpalette={string.Join(",", MixPalette.Select(c => (c.R << 16 | c.G << 8 | c.B).ToString("X6")))}",
         });
@@ -290,6 +304,8 @@ internal sealed class AppearanceForm : Form
     private readonly Label _opacityValue = new() { AutoSize = true };
     private readonly TrackBar _bubbleSlider = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 260 };
     private readonly Label _bubbleValue = new() { AutoSize = true };
+    private readonly TrackBar _karrahhtruSlider = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 260 };
+    private readonly Label _karrahhtruValue = new() { AutoSize = true };
     private readonly Button _colorButton = new() { Text = "Main color...", Width = 130 };
     private readonly CheckBox _mainBox = new() { Text = "On", AutoSize = true };
     private readonly ComboBox _directionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
@@ -435,7 +451,13 @@ internal sealed class AppearanceForm : Form
         bubbleRow.Controls.Add(new Label { Text = "Bubbles", AutoSize = true, Width = 90 });
         bubbleRow.Controls.Add(_bubbleSlider);
         bubbleRow.Controls.Add(_bubbleValue);
+        var karrahhtruRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+        _karrahhtruSlider.Value = Appearance.KarrahhtruAmount;
+        karrahhtruRow.Controls.Add(new Label { Text = "karrahhtru", AutoSize = true, Width = 90 });
+        karrahhtruRow.Controls.Add(_karrahhtruSlider);
+        karrahhtruRow.Controls.Add(_karrahhtruValue);
         leftColumn.Controls.Add(bubbleRow);
+        leftColumn.Controls.Add(karrahhtruRow);
         leftColumn.Controls.Add(layout);
         root.Controls.Add(leftColumn);
         root.Controls.Add(swatchGrid);
@@ -447,6 +469,13 @@ internal sealed class AppearanceForm : Form
             _bubbleValue.Text = $"{_bubbleSlider.Value}%";
         };
         _bubbleValue.Text = $"{_bubbleSlider.Value}%";
+
+        _karrahhtruSlider.ValueChanged += (_, _) =>
+        {
+            Appearance.SetKarrahhtru(_karrahhtruSlider.Value);
+            _karrahhtruValue.Text = $"{_karrahhtruSlider.Value}%";
+        };
+        _karrahhtruValue.Text = $"{_karrahhtruSlider.Value}%";
 
         _opacitySlider.ValueChanged += (_, _) => Apply();
         _directionBox.SelectedIndexChanged += (_, _) => Apply();

@@ -99,7 +99,7 @@ internal sealed class LayerApp : ApplicationContext
 
     private void RenderBubbles()
     {
-        if (Appearance.BubbleAmount <= 0)
+        if (Appearance.BubbleAmount <= 0 && Appearance.KarrahhtruAmount <= 0)
         {
             return;
         }
@@ -796,6 +796,7 @@ internal sealed class BarForm : Form
                 DrawBackground(g, width, height);
                 DrawEdgeStrips(g, width, height);
                 DrawBubbles(g, width, height);
+                DrawKarrahhtru(g, width, height);
                 DrawWeather(g);
                 DrawNotifications(g);
                 DrawStart(g);
@@ -1017,6 +1018,70 @@ internal sealed class BarForm : Form
     private const int EdgeStripHeight = 3;
     private const int EdgeStripAlpha = 54; // about 21% opacity
     private static readonly Dictionary<string, Bitmap> EdgeStripCache = new();
+    private static readonly Dictionary<string, Bitmap> KarrahhtruCache = new();
+
+    private static void DrawKarrahhtru(Graphics g, int width, int height)
+    {
+        if (Appearance.KarrahhtruAmount <= 0 || width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        g.DrawImageUnscaled(KarrahhtruBitmap(width, height, Appearance.KarrahhtruAmount), 0, 0);
+    }
+
+    // Neutral overlay, cached by size and strength. Vertical pipe bands repeat across the bar and fade toward
+    // the bottom, a 45 degree sheen runs down and to the right, and the corners are darkened so the bar reads as rounded.
+    private static Bitmap KarrahhtruBitmap(int width, int height, int amount)
+    {
+        string key = $"{width}|{height}|{amount}";
+        if (KarrahhtruCache.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        if (KarrahhtruCache.Count > 8)
+        {
+            foreach (var old in KarrahhtruCache.Values)
+            {
+                old.Dispose();
+            }
+
+            KarrahhtruCache.Clear();
+        }
+
+        double strength = amount / 100.0;
+        double radius = height * 0.5;
+        const double pitch = 26;
+        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        for (int y = 0; y < height; y++)
+        {
+            double v = y / (double)Math.Max(1, height - 1);
+            for (int x = 0; x < width; x++)
+            {
+                double pipe = Math.Cos(2 * Math.PI * x / pitch) * (1.0 - 0.4 * v);
+                double diagonal = (x - y + height) / (double)(width + height);
+                double sheen = Math.Exp(-Math.Pow(diagonal - 0.35, 2) / 0.006);
+                double shade = 0.5 * pipe + 0.8 * sheen;
+
+                double dx = Math.Max(0, Math.Max(radius - x, x - (width - 1 - radius)));
+                double dy = Math.Max(0, Math.Max(radius - y, y - (height - 1 - radius)));
+                double corner = dx > 0 && dy > 0
+                    ? Math.Clamp(Math.Sqrt(dx * dx + dy * dy) - radius + 1, 0, 1)
+                    : 0;
+
+                double lightAlpha = Math.Max(0, shade) * strength * 70;
+                double darkAlpha = Math.Max(-shade * strength * 70, corner * strength * 90);
+                Color pixel = lightAlpha >= darkAlpha
+                    ? Color.FromArgb((int)Math.Clamp(lightAlpha, 0, 255), 255, 255, 255)
+                    : Color.FromArgb((int)Math.Clamp(darkAlpha, 0, 255), 40, 40, 40);
+                bitmap.SetPixel(x, y, pixel);
+            }
+        }
+
+        KarrahhtruCache[key] = bitmap;
+        return bitmap;
+    }
 
     // 3 px strip: each pixel blends the horizontal layer (gray, chosen color, gray)
     // with the vertical layer (chosen color on the outer edge fading to gray inward), at a constant alpha.
