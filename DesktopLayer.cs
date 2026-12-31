@@ -50,6 +50,7 @@ internal sealed class LayerApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _weatherTimer = new() { Interval = 15 * 60 * 1000 };
     private readonly System.Windows.Forms.Timer _strobeTimer = new() { Interval = 1000 / 24 };
     private readonly System.Windows.Forms.Timer _blendTimer = new() { Interval = 1000 / 48 };
+    private readonly System.Windows.Forms.Timer _mixTimer = new() { Interval = 1000 / 24 };
     private readonly PreviewForm _preview;
     private readonly NewDesktopTip _newDesktopTip;
     private readonly HashSet<int> _pressed = new();
@@ -77,6 +78,21 @@ internal sealed class LayerApp : ApplicationContext
         _weatherTimer.Tick += async (_, _) => await RefreshWeatherAsync();
         _strobeTimer.Tick += (_, _) => RenderStrobe();
         _blendTimer.Tick += (_, _) => RenderBlend();
+        _mixTimer.Tick += (_, _) => RenderMix();
+    }
+
+    private void RenderMix()
+    {
+        // Strobe and blend timers already redraw the bars while they are on.
+        if (!Appearance.MixEnabled || Appearance.MetalEnabled || Appearance.StrobeEnabled || Appearance.BlendEnabled)
+        {
+            return;
+        }
+
+        foreach (var bar in _bars)
+        {
+            bar.Render();
+        }
     }
 
     private void RenderBlend()
@@ -155,6 +171,7 @@ internal sealed class LayerApp : ApplicationContext
         _weatherTimer.Start();
         _strobeTimer.Start();
         _blendTimer.Start();
+        _mixTimer.Start();
         _ = RefreshWeatherAsync();
     }
 
@@ -247,6 +264,7 @@ internal sealed class LayerApp : ApplicationContext
         _weatherTimer.Stop();
         _strobeTimer.Stop();
         _blendTimer.Stop();
+        _mixTimer.Stop();
         _timing?.Dispose();
         _timing = null;
         _verifier?.Dispose();
@@ -889,19 +907,31 @@ internal sealed class BarForm : Form
         Color dark = Shift(main, -24);
         var mode = Appearance.Direction == GradientDirection.Vertical ? LinearGradientMode.Vertical : LinearGradientMode.Horizontal;
 
+        if (Appearance.MetalEnabled)
+        {
+            MetalTexture.Draw(g, rect, alpha, Appearance.MetalStyle);
+        }
+        else
         using (var gradient = new LinearGradientBrush(rect, Color.Black, Color.Black, mode))
         {
-            gradient.InterpolationColors = new ColorBlend
+            if (Appearance.MixEnabled)
             {
-                Positions = new[] { 0f, 0.5f, 1f },
-                Colors = new[]
+                ColorMix.Draw(g, rect, alpha, Appearance.MixDivision);
+            }
+            else
+            {
+                gradient.InterpolationColors = new ColorBlend
                 {
-                    Color.FromArgb(alpha, light),
-                    Color.FromArgb(alpha, main),
-                    Color.FromArgb(alpha, dark),
-                },
-            };
-            g.FillRectangle(gradient, rect);
+                    Positions = new[] { 0f, 0.5f, 1f },
+                    Colors = new[]
+                    {
+                        Color.FromArgb(alpha, light),
+                        Color.FromArgb(alpha, main),
+                        Color.FromArgb(alpha, dark),
+                    },
+                };
+                g.FillRectangle(gradient, rect);
+            }
         }
 
         using (var sheen = new LinearGradientBrush(rect, Color.FromArgb(28, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))

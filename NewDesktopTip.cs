@@ -9,7 +9,7 @@ internal sealed class NewDesktopTip : Form
 {
     private const int WsExTransparent = 0x20;
     private const int BaseWidth = 220;
-    private const int BaseHeight = 140;
+    private const int BaseHeight = 160;
     private const int BasePad = 10;
     private const int BaseThumbHeight = 78;
 
@@ -101,6 +101,6 @@ internal sealed class NewDesktopTip : Form
         using var brush = new SolidBrush(Color.FromArgb(230, 230, 230));
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near };
         var textRect = new Rectangle(pad, thumb.Bottom + S(6), Width - pad * 2, Height - thumb.Bottom - S(6) - pad);
-        g.DrawString("ctrl+windows+left,\nto return to desktop", font, brush, textRect, format);
+        g.DrawString("ctrl+windows+left,\nto return to desktop\nwin+tab, desktop select", font, brush, textRect, format);
     }
 }

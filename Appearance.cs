@@ -31,6 +31,30 @@ internal static class Appearance
 
     public static bool BlendEnabled { get; private set; }
 
+    public static bool MixEnabled { get; private set; }
+
+    public static int MixDivision { get; private set; }
+
+    public static bool MetalEnabled { get; private set; }
+
+    public static int MetalStyle { get; private set; }
+
+    private static readonly bool[] MixColorOn = Enumerable.Repeat(true, ColorMix.DefaultPalette.Length).ToArray();
+
+    // Editable copy of the 14 mix colors; starts from the defaults.
+    private static readonly Color[] MixPalette = (Color[])ColorMix.DefaultPalette.Clone();
+
+    public static bool IsMixColorOn(int index) => MixColorOn[index];
+
+    public static Color MixColor(int index) => MixPalette[index];
+
+    public static void SetMixPaletteColor(int index, Color color)
+    {
+        MixPalette[index] = Color.FromArgb(color.R, color.G, color.B);
+        Save();
+        Changed?.Invoke();
+    }
+
     public static event Action? Changed;
 
     public static void Update(int opacity, Color mainColor, GradientDirection direction)
@@ -52,6 +76,47 @@ internal static class Appearance
     public static void SetBlend(bool enabled)
     {
         BlendEnabled = enabled;
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetMix(bool enabled)
+    {
+        MixEnabled = enabled;
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetMixDivision(int division)
+    {
+        MixDivision = Math.Clamp(division, 0, ColorMix.DivisionLabels.Length - 1);
+        Save();
+        Changed?.Invoke();
+    }
+
+    // At least one mix color always stays on.
+    public static void SetMixColor(int index, bool on)
+    {
+        if (!on && MixColorOn[index] && MixColorOn.Count(c => c) <= 1)
+        {
+            return;
+        }
+
+        MixColorOn[index] = on;
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetMetal(bool enabled)
+    {
+        MetalEnabled = enabled;
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetMetalStyle(int style)
+    {
+        MetalStyle = Math.Clamp(style, 0, MetalTexture.StyleCount - 1);
         Save();
         Changed?.Invoke();
     }
@@ -98,6 +163,43 @@ internal static class Appearance
                     case "blend":
                         BlendEnabled = parts[1].Trim() == "1";
                         break;
+                    case "mix":
+                        MixEnabled = parts[1].Trim() == "1";
+                        break;
+                    case "division" when int.TryParse(parts[1], out int division):
+                        MixDivision = Math.Clamp(division, 0, ColorMix.DivisionLabels.Length - 1);
+                        break;
+                    case "mixpalette":
+                        var hex = parts[1].Split(',');
+                        if (hex.Length == MixPalette.Length && hex.All(h => h.Length == 6 && int.TryParse(h, System.Globalization.NumberStyles.HexNumber, null, out _)))
+                        {
+                            for (int i = 0; i < MixPalette.Length; i++)
+                            {
+                                int argb = Convert.ToInt32(hex[i], 16);
+                                MixPalette[i] = Color.FromArgb((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
+                            }
+                        }
+
+                        break;
+                    case "mixcolors" when parts[1].Trim().Length == MixColorOn.Length:
+                        var mask = parts[1].Trim();
+                        for (int i = 0; i < MixColorOn.Length; i++)
+                        {
+                            MixColorOn[i] = mask[i] == '1';
+                        }
+
+                        if (!MixColorOn.Any(c => c))
+                        {
+                            Array.Fill(MixColorOn, true);
+                        }
+
+                        break;
+                    case "metal":
+                        MetalEnabled = parts[1].Trim() == "1";
+                        break;
+                    case "metalstyle" when int.TryParse(parts[1], out int metalStyle):
+                        MetalStyle = Math.Clamp(metalStyle, 0, MetalTexture.StyleCount - 1);
+                        break;
                 }
             }
         }
@@ -117,6 +219,12 @@ internal static class Appearance
             $"direction={Direction}",
             $"strobe={(StrobeEnabled ? 1 : 0)}",
             $"blend={(BlendEnabled ? 1 : 0)}",
+            $"mix={(MixEnabled ? 1 : 0)}",
+            $"division={MixDivision}",
+            $"metal={(MetalEnabled ? 1 : 0)}",
+            $"metalstyle={MetalStyle}",
+            $"mixcolors={new string(MixColorOn.Select(on => on ? '1' : '0').ToArray())}",
+            $"mixpalette={string.Join(",", MixPalette.Select(c => (c.R << 16 | c.G << 8 | c.B).ToString("X6")))}",
         });
     }
 }
@@ -131,6 +239,14 @@ internal sealed class AppearanceForm : Form
     private readonly ComboBox _directionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
     private readonly CheckBox _strobeBox = new() { Text = "On", AutoSize = true };
     private readonly CheckBox _blendBox = new() { Text = "On", AutoSize = true };
+    private readonly CheckBox _mixBox = new() { Text = "On", AutoSize = true };
+    private readonly ComboBox _divisionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
+    private readonly CheckBox _metalBox = new() { Text = "On", AutoSize = true };
+    private readonly Button _metalPrev = new() { Text = "<", Width = 36 };
+    private readonly Button _metalNext = new() { Text = ">", Width = 36 };
+    private readonly Label _metalLabel = new() { AutoSize = true, Width = 90, TextAlign = ContentAlignment.MiddleCenter };
+    private readonly Button[] _swatches = new Button[ColorMix.DefaultPalette.Length];
+    private readonly ToolTip _swatchTip = new();
     private Color _mainColor;
 
     private AppearanceForm()
@@ -174,15 +290,108 @@ internal sealed class AppearanceForm : Form
         _blendBox.ForeColor = Color.White;
         _blendBox.Checked = Appearance.BlendEnabled;
         layout.Controls.Add(_blendBox, 1, 4);
-        Controls.Add(layout);
+        layout.Controls.Add(new Label { Text = "14-color mix", AutoSize = true }, 0, 5);
+        _mixBox.ForeColor = Color.White;
+        _mixBox.Checked = Appearance.MixEnabled;
+        layout.Controls.Add(_mixBox, 1, 5);
+        layout.Controls.Add(new Label { Text = "Mix division", AutoSize = true }, 0, 6);
+        _divisionBox.Items.AddRange(ColorMix.DivisionLabels);
+        _divisionBox.SelectedIndex = Appearance.MixDivision;
+        _divisionBox.FlatStyle = FlatStyle.Flat;
+        _divisionBox.BackColor = Color.FromArgb(52, 52, 52);
+        _divisionBox.ForeColor = Color.White;
+        layout.Controls.Add(_divisionBox, 1, 6);
+        layout.Controls.Add(new Label { Text = "Metal plates", AutoSize = true }, 0, 7);
+        _metalBox.ForeColor = Color.White;
+        _metalBox.Checked = Appearance.MetalEnabled;
+        layout.Controls.Add(_metalBox, 1, 7);
+        layout.Controls.Add(new Label { Text = "Metal style", AutoSize = true }, 0, 8);
+        var metalRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+        _metalPrev.FlatStyle = FlatStyle.Flat;
+        _metalNext.FlatStyle = FlatStyle.Flat;
+        _metalPrev.FlatAppearance.BorderColor = Color.FromArgb(120, 120, 120);
+        _metalNext.FlatAppearance.BorderColor = Color.FromArgb(120, 120, 120);
+        metalRow.Controls.Add(_metalPrev);
+        metalRow.Controls.Add(_metalLabel);
+        metalRow.Controls.Add(_metalNext);
+        layout.Controls.Add(metalRow, 1, 8);
+        UpdateMetalLabel();
+
+        var swatchGrid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = new Padding(16, 0, 0, 0) };
+        var swatchTitle = new Label { Text = "Mix colors (14)", AutoSize = true, ForeColor = Color.White };
+        swatchGrid.Controls.Add(swatchTitle, 0, 0);
+        swatchGrid.SetColumnSpan(swatchTitle, 2);
+        for (int i = 0; i < _swatches.Length; i++)
+        {
+            int index = i;
+            _swatches[i] = new Button
+            {
+                Width = 56,
+                Height = 24,
+                FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(2),
+            };
+            _swatchTip.SetToolTip(_swatches[i], "Click: on/off. Right-click: pick any color.");
+            _swatches[i].Click += (_, _) =>
+            {
+                Appearance.SetMixColor(index, !Appearance.IsMixColorOn(index));
+                UpdateSwatches();
+            };
+            _swatches[i].MouseUp += (_, e) =>
+            {
+                if (e.Button == MouseButtons.Right)
+                {
+                    PickSwatchColor(index);
+                }
+            };
+            swatchGrid.Controls.Add(_swatches[i], i % 2, i / 2 + 1);
+        }
+
+        UpdateSwatches();
+        var root = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+        root.Controls.Add(layout);
+        root.Controls.Add(swatchGrid);
+        Controls.Add(root);
 
         _opacitySlider.ValueChanged += (_, _) => Apply();
         _directionBox.SelectedIndexChanged += (_, _) => Apply();
         _strobeBox.CheckedChanged += (_, _) => Appearance.SetStrobe(_strobeBox.Checked);
         _blendBox.CheckedChanged += (_, _) => Appearance.SetBlend(_blendBox.Checked);
+        _mixBox.CheckedChanged += (_, _) => Appearance.SetMix(_mixBox.Checked);
+        _divisionBox.SelectedIndexChanged += (_, _) => Appearance.SetMixDivision(_divisionBox.SelectedIndex);
+        _metalBox.CheckedChanged += (_, _) => Appearance.SetMetal(_metalBox.Checked);
+        _metalPrev.Click += (_, _) => StepMetal(-1);
+        _metalNext.Click += (_, _) => StepMetal(1);
         _colorButton.Click += (_, _) => PickColor();
         UpdateOpacityLabel();
         UpdateColorButton();
+    }
+
+    // Selected swatches get a white border; deselected ones get a thin dark border.
+    private void UpdateSwatches()
+    {
+        for (int i = 0; i < _swatches.Length; i++)
+        {
+            bool on = Appearance.IsMixColorOn(i);
+            _swatches[i].BackColor = Appearance.MixColor(i);
+            _swatches[i].FlatAppearance.BorderSize = on ? 3 : 1;
+            _swatches[i].FlatAppearance.BorderColor = on ? Color.White : Color.FromArgb(70, 70, 70);
+        }
+    }
+
+    private void PickSwatchColor(int index)
+    {
+        using var dialog = new ColorDialog
+        {
+            FullOpen = true,
+            AnyColor = true,
+            Color = Appearance.MixColor(index),
+        };
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+        {
+            Appearance.SetMixPaletteColor(index, dialog.Color);
+            UpdateSwatches();
+        }
     }
 
     // The settings gear toggles this panel: open when hidden, close when shown.
@@ -223,6 +432,18 @@ internal sealed class AppearanceForm : Form
         UpdateOpacityLabel();
         var direction = _directionBox.SelectedIndex == 0 ? GradientDirection.Vertical : GradientDirection.Horizontal;
         Appearance.Update(_opacitySlider.Value, _mainColor, direction);
+    }
+
+    private void StepMetal(int step)
+    {
+        int count = MetalTexture.StyleCount;
+        Appearance.SetMetalStyle((Appearance.MetalStyle + step + count) % count);
+        UpdateMetalLabel();
+    }
+
+    private void UpdateMetalLabel()
+    {
+        _metalLabel.Text = $"Style {Appearance.MetalStyle + 1} of {MetalTexture.StyleCount}";
     }
 
     private void UpdateOpacityLabel()

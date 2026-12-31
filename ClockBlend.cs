@@ -13,7 +13,10 @@ internal static class ClockBlend
 
     public static void Draw(Graphics g, Rectangle rect)
     {
-        using var brush = new SolidBrush(Color.FromArgb(Alpha(), 150, 200, 150));
+        // Brighter than the background pulse; brightest while the 14-color mix is also on.
+        double boost = Appearance.MixEnabled ? 1.4 : 1.2;
+        int alpha = (int)Math.Min(255, Math.Round(Alpha() * boost));
+        using var brush = new SolidBrush(Color.FromArgb(alpha, 150, 200, 150));
         g.FillRectangle(brush, rect);
     }
 
