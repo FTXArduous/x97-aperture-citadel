@@ -864,7 +864,8 @@ internal sealed class BarForm : Form
     private static void DrawBackground(Graphics g, int width, int height)
     {
         var rect = new Rectangle(0, 0, width, height);
-        int alpha = Appearance.Opacity; // mostly transparent by default so the wallpaper shows through the whole bar
+        // Mostly transparent by default so the wallpaper shows through the whole bar; the strobe drives it when on.
+        int alpha = Appearance.StrobeEnabled ? ClockStrobe.BackgroundAlpha() : Appearance.Opacity;
         Color main = Appearance.MainColor;
         Color light = Shift(main, 44);
         Color dark = Shift(main, -24);

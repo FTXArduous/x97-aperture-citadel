@@ -20,6 +20,11 @@ internal static class ClockStrobe
     private static long _lastFrame = -1;
     private static int _percent = 28;
 
+    // Separate generator so the background pulse never shifts the blinker's sequence.
+    private static uint _backgroundState = Seed(Sequence.Reverse());
+    private static long _lastHalfCycle = -1;
+    private static int _backgroundPercent = 28;
+
     public static void Draw(Graphics g, Rectangle rect)
     {
         long ms = Clock.ElapsedMilliseconds;
@@ -38,6 +43,20 @@ internal static class ClockStrobe
         int alpha = _percent * 255 / 100;
         using var brush = new SolidBrush(Color.FromArgb(alpha, 255, 176, 0));
         g.FillRectangle(brush, rect);
+    }
+
+    // Background opacity (0-255) that changes on each 0.3 s strobe toggle.
+    public static int BackgroundAlpha()
+    {
+        long halfCycle = Clock.ElapsedMilliseconds / HalfCycleMs;
+        if (halfCycle != _lastHalfCycle)
+        {
+            _lastHalfCycle = halfCycle;
+            _backgroundState = (_backgroundState * Multiplier + Increment) & Mask24;
+            _backgroundPercent = 28 + (int)((_backgroundState >> 8) % 10);
+        }
+
+        return _backgroundPercent * 255 / 100;
     }
 
     private static uint Seed(IEnumerable<int> values)
