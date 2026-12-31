@@ -29,6 +29,8 @@ internal static class Appearance
 
     public static bool StrobeEnabled { get; private set; }
 
+    public static bool BlendEnabled { get; private set; }
+
     public static event Action? Changed;
 
     public static void Update(int opacity, Color mainColor, GradientDirection direction)
@@ -43,6 +45,13 @@ internal static class Appearance
     public static void SetStrobe(bool enabled)
     {
         StrobeEnabled = enabled;
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetBlend(bool enabled)
+    {
+        BlendEnabled = enabled;
         Save();
         Changed?.Invoke();
     }
@@ -86,6 +95,9 @@ internal static class Appearance
                     case "strobe":
                         StrobeEnabled = parts[1].Trim() == "1";
                         break;
+                    case "blend":
+                        BlendEnabled = parts[1].Trim() == "1";
+                        break;
                 }
             }
         }
@@ -104,6 +116,7 @@ internal static class Appearance
             $"color={MainColor.R},{MainColor.G},{MainColor.B}",
             $"direction={Direction}",
             $"strobe={(StrobeEnabled ? 1 : 0)}",
+            $"blend={(BlendEnabled ? 1 : 0)}",
         });
     }
 }
@@ -117,6 +130,7 @@ internal sealed class AppearanceForm : Form
     private readonly Button _colorButton = new() { Text = "Main color...", Width = 130 };
     private readonly ComboBox _directionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
     private readonly CheckBox _strobeBox = new() { Text = "On", AutoSize = true };
+    private readonly CheckBox _blendBox = new() { Text = "On", AutoSize = true };
     private Color _mainColor;
 
     private AppearanceForm()
@@ -156,11 +170,16 @@ internal sealed class AppearanceForm : Form
         _strobeBox.ForeColor = Color.White;
         _strobeBox.Checked = Appearance.StrobeEnabled;
         layout.Controls.Add(_strobeBox, 1, 3);
+        layout.Controls.Add(new Label { Text = "Blend 48 fps", AutoSize = true }, 0, 4);
+        _blendBox.ForeColor = Color.White;
+        _blendBox.Checked = Appearance.BlendEnabled;
+        layout.Controls.Add(_blendBox, 1, 4);
         Controls.Add(layout);
 
         _opacitySlider.ValueChanged += (_, _) => Apply();
         _directionBox.SelectedIndexChanged += (_, _) => Apply();
         _strobeBox.CheckedChanged += (_, _) => Appearance.SetStrobe(_strobeBox.Checked);
+        _blendBox.CheckedChanged += (_, _) => Appearance.SetBlend(_blendBox.Checked);
         _colorButton.Click += (_, _) => PickColor();
         UpdateOpacityLabel();
         UpdateColorButton();

@@ -49,6 +49,7 @@ internal sealed class LayerApp : ApplicationContext
     private FileVerifier? _verifier;
     private readonly System.Windows.Forms.Timer _weatherTimer = new() { Interval = 15 * 60 * 1000 };
     private readonly System.Windows.Forms.Timer _strobeTimer = new() { Interval = 1000 / 24 };
+    private readonly System.Windows.Forms.Timer _blendTimer = new() { Interval = 1000 / 48 };
     private readonly PreviewForm _preview;
     private readonly NewDesktopTip _newDesktopTip;
     private readonly HashSet<int> _pressed = new();
@@ -75,11 +76,26 @@ internal sealed class LayerApp : ApplicationContext
         _trayTimer.Tick += (_, _) => ScanTray();
         _weatherTimer.Tick += async (_, _) => await RefreshWeatherAsync();
         _strobeTimer.Tick += (_, _) => RenderStrobe();
+        _blendTimer.Tick += (_, _) => RenderBlend();
+    }
+
+    private void RenderBlend()
+    {
+        if (!Appearance.BlendEnabled)
+        {
+            return;
+        }
+
+        foreach (var bar in _bars)
+        {
+            bar.Render();
+        }
     }
 
     private void RenderStrobe()
     {
-        if (!Appearance.StrobeEnabled)
+        // Blend replaces the strobe while both are on, so only one timer drives the bars.
+        if (!Appearance.StrobeEnabled || Appearance.BlendEnabled)
         {
             return;
         }
@@ -138,6 +154,7 @@ internal sealed class LayerApp : ApplicationContext
         _trayTimer.Start();
         _weatherTimer.Start();
         _strobeTimer.Start();
+        _blendTimer.Start();
         _ = RefreshWeatherAsync();
     }
 
@@ -229,6 +246,7 @@ internal sealed class LayerApp : ApplicationContext
         _trayTimer.Stop();
         _weatherTimer.Stop();
         _strobeTimer.Stop();
+        _blendTimer.Stop();
         _timing?.Dispose();
         _timing = null;
         _verifier?.Dispose();
@@ -865,7 +883,7 @@ internal sealed class BarForm : Form
     {
         var rect = new Rectangle(0, 0, width, height);
         // Mostly transparent by default so the wallpaper shows through the whole bar; the strobe drives it when on.
-        int alpha = Appearance.StrobeEnabled ? ClockStrobe.BackgroundAlpha() : Appearance.Opacity;
+        int alpha = Appearance.BlendEnabled ? ClockBlend.Alpha() : Appearance.StrobeEnabled ? ClockStrobe.BackgroundAlpha() : Appearance.Opacity;
         Color main = Appearance.MainColor;
         Color light = Shift(main, 44);
         Color dark = Shift(main, -24);
@@ -1103,13 +1121,20 @@ internal sealed class BarForm : Form
         g.DrawString(timeText, timeFont, brush, new RectangleF(_clockRect.X, top, _clockRect.Width, timeSize.Height), format);
         g.DrawString(dateText, dateFont, brush, new RectangleF(_clockRect.X, top + timeSize.Height, _clockRect.Width, dateSize.Height), format);
 
-        if (Appearance.StrobeEnabled)
+        if (Appearance.BlendEnabled || Appearance.StrobeEnabled)
         {
             float blockWidth = Math.Max(timeSize.Width, dateSize.Width);
             float blockLeft = _clockRect.X + (_clockRect.Width - blockWidth) / 2f;
             float blockBottom = top + timeSize.Height + dateSize.Height;
-            var strobeRect = new Rectangle((int)blockLeft - S(12), (int)blockBottom - S(3), S(10), S(3));
-            ClockStrobe.Draw(g, strobeRect);
+            var blinkRect = new Rectangle((int)blockLeft - S(12), (int)blockBottom - S(3), S(10), S(3));
+            if (Appearance.BlendEnabled)
+            {
+                ClockBlend.Draw(g, blinkRect);
+            }
+            else
+            {
+                ClockStrobe.Draw(g, blinkRect);
+            }
         }
     }
 
