@@ -883,10 +883,11 @@ internal sealed class BarForm : Form
     }
 
     private const int EdgeStripHeight = 3;
+    private const int EdgeStripAlpha = 54; // about 21% opacity
     private static readonly Dictionary<string, Bitmap> EdgeStripCache = new();
 
-    // Fully opaque 3 px strip: each pixel blends the horizontal layer (gray, chosen color, gray)
-    // with the vertical layer (chosen color on the outer edge fading to gray inward).
+    // 3 px strip: each pixel blends the horizontal layer (gray, chosen color, gray)
+    // with the vertical layer (chosen color on the outer edge fading to gray inward), at a constant alpha.
     private static Bitmap EdgeStripBitmap(int width, Color accent, bool outerIsTop)
     {
         string key = $"{width}|{accent.ToArgb()}|{outerIsTop}";
@@ -918,7 +919,7 @@ internal sealed class BarForm : Form
             {
                 int fromOuter = outerIsTop ? y : EdgeStripHeight - 1 - y;
                 Color vertical = Blend(accent, gray, fromOuter / (double)(EdgeStripHeight - 1));
-                bitmap.SetPixel(x, y, Blend(horizontal, vertical, 0.5));
+                bitmap.SetPixel(x, y, Color.FromArgb(EdgeStripAlpha, Blend(horizontal, vertical, 0.5)));
             }
         }
 
