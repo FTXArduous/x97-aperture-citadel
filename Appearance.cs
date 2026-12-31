@@ -51,6 +51,15 @@ internal static class Appearance
     // karrahhtru strength, 0 to 100. One value drives the corner opacity, vertical pipe shading and 45 degree sheen.
     public static int KarrahhtruAmount { get; private set; }
 
+    // Flame strength behind the bar layers, 0 to 100. Zero turns the effect off.
+    public static int FlameAmount { get; private set; }
+
+    // Laser density, 0 to 100. Zero turns the effect off.
+    public static int LaserAmount { get; private set; }
+
+    // Laser pattern, 0 to Lasers.StyleCount - 1.
+    public static int LaserStyle { get; private set; }
+
     private static readonly bool[] MixColorOn = Enumerable.Repeat(true, ColorMix.DefaultPalette.Length).ToArray();
 
     // Editable copy of the 14 mix colors; starts from the defaults.
@@ -63,6 +72,37 @@ internal static class Appearance
     public static void SetMixPaletteColor(int index, Color color)
     {
         MixPalette[index] = Color.FromArgb(color.R, color.G, color.B);
+        Save();
+        Changed?.Invoke();
+    }
+
+    private static readonly bool[] LaserColorOn = Enumerable.Repeat(true, Lasers.DefaultPalette.Length).ToArray();
+
+    // Editable copy of the laser colors; starts from the defaults.
+    private static readonly Color[] LaserPalette = (Color[])Lasers.DefaultPalette.Clone();
+
+    public static bool IsLaserColorOn(int index) => LaserColorOn[index];
+
+    public static Color LaserColor(int index) => LaserPalette[index];
+
+    public static Color[] EnabledLaserColors() => LaserPalette.Where((_, i) => LaserColorOn[i]).ToArray();
+
+    public static void SetLaserPaletteColor(int index, Color color)
+    {
+        LaserPalette[index] = Color.FromArgb(color.R, color.G, color.B);
+        Save();
+        Changed?.Invoke();
+    }
+
+    // At least one laser color always stays on.
+    public static void SetLaserColor(int index, bool on)
+    {
+        if (!on && LaserColorOn[index] && LaserColorOn.Count(c => c) <= 1)
+        {
+            return;
+        }
+
+        LaserColorOn[index] = on;
         Save();
         Changed?.Invoke();
     }
@@ -168,6 +208,27 @@ internal static class Appearance
         Changed?.Invoke();
     }
 
+    public static void SetFlame(int amount)
+    {
+        FlameAmount = Math.Clamp(amount, 0, 100);
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetLasers(int amount)
+    {
+        LaserAmount = Math.Clamp(amount, 0, 100);
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetLaserStyle(int style)
+    {
+        LaserStyle = Math.Clamp(style, 0, Lasers.StyleCount - 1);
+        Save();
+        Changed?.Invoke();
+    }
+
     private static void Load()
     {
         try
@@ -244,6 +305,31 @@ internal static class Appearance
                         }
 
                         break;
+                    case "lasercolors" when parts[1].Trim().Length == LaserColorOn.Length:
+                        var laserMask = parts[1].Trim();
+                        for (int i = 0; i < LaserColorOn.Length; i++)
+                        {
+                            LaserColorOn[i] = laserMask[i] == '1';
+                        }
+
+                        if (!LaserColorOn.Any(c => c))
+                        {
+                            Array.Fill(LaserColorOn, true);
+                        }
+
+                        break;
+                    case "laserpalette":
+                        var laserHex = parts[1].Split(',');
+                        if (laserHex.Length == LaserPalette.Length && laserHex.All(h => h.Length == 6 && int.TryParse(h, System.Globalization.NumberStyles.HexNumber, null, out _)))
+                        {
+                            for (int i = 0; i < LaserPalette.Length; i++)
+                            {
+                                int argb = Convert.ToInt32(laserHex[i], 16);
+                                LaserPalette[i] = Color.FromArgb((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
+                            }
+                        }
+
+                        break;
                     case "metal":
                         MetalEnabled = parts[1].Trim() == "1";
                         break;
@@ -261,6 +347,15 @@ internal static class Appearance
                         break;
                     case "karrahhtru" when int.TryParse(parts[1], out int karrahhtru):
                         KarrahhtruAmount = Math.Clamp(karrahhtru, 0, 100);
+                        break;
+                    case "flame" when int.TryParse(parts[1], out int flame):
+                        FlameAmount = Math.Clamp(flame, 0, 100);
+                        break;
+                    case "lasers" when int.TryParse(parts[1], out int lasers):
+                        LaserAmount = Math.Clamp(lasers, 0, 100);
+                        break;
+                    case "laserstyle" when int.TryParse(parts[1], out int laserStyle):
+                        LaserStyle = Math.Clamp(laserStyle, 0, Lasers.StyleCount - 1);
                         break;
                 }
             }
@@ -290,6 +385,11 @@ internal static class Appearance
             $"glassseed={GlassSeed}",
             $"bubbles={BubbleAmount}",
             $"karrahhtru={KarrahhtruAmount}",
+            $"flame={FlameAmount}",
+            $"lasers={LaserAmount}",
+            $"laserstyle={LaserStyle}",
+            $"lasercolors={new string(LaserColorOn.Select(on => on ? '1' : '0').ToArray())}",
+            $"laserpalette={string.Join(",", LaserPalette.Select(c => (c.R << 16 | c.G << 8 | c.B).ToString("X6")))}",
             $"mixcolors={new string(MixColorOn.Select(on => on ? '1' : '0').ToArray())}",
             $"mixpalette={string.Join(",", MixPalette.Select(c => (c.R << 16 | c.G << 8 | c.B).ToString("X6")))}",
         });
@@ -306,6 +406,13 @@ internal sealed class AppearanceForm : Form
     private readonly Label _bubbleValue = new() { AutoSize = true };
     private readonly TrackBar _karrahhtruSlider = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 260 };
     private readonly Label _karrahhtruValue = new() { AutoSize = true };
+    private readonly TrackBar _flameSlider = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 260 };
+    private readonly Label _flameValue = new() { AutoSize = true };
+    private readonly TrackBar _laserSlider = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 260 };
+    private readonly Label _laserValue = new() { AutoSize = true };
+    private readonly Button _laserPrev = new() { Text = "<", Width = 36 };
+    private readonly Button _laserNext = new() { Text = ">", Width = 36 };
+    private readonly Label _laserLabel = new() { AutoSize = true, Width = 110, TextAlign = ContentAlignment.MiddleCenter };
     private readonly Button _colorButton = new() { Text = "Main color...", Width = 130 };
     private readonly CheckBox _mainBox = new() { Text = "On", AutoSize = true };
     private readonly ComboBox _directionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
@@ -322,6 +429,7 @@ internal sealed class AppearanceForm : Form
     private readonly Button _glassNext = new() { Text = ">", Width = 36 };
     private readonly Label _glassLabel = new() { AutoSize = true, Width = 110, TextAlign = ContentAlignment.MiddleCenter };
     private readonly Button[] _swatches = new Button[ColorMix.DefaultPalette.Length];
+    private readonly Button[] _laserSwatches = new Button[Lasers.DefaultPalette.Length];
     private readonly ToolTip _swatchTip = new();
     private Color _mainColor;
 
@@ -444,6 +552,41 @@ internal sealed class AppearanceForm : Form
         }
 
         UpdateSwatches();
+
+        var laserSwatchGrid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = new Padding(16, 8, 0, 0) };
+        var laserSwatchTitle = new Label { Text = "Laser colors (8)", AutoSize = true, ForeColor = Color.White };
+        laserSwatchGrid.Controls.Add(laserSwatchTitle, 0, 0);
+        laserSwatchGrid.SetColumnSpan(laserSwatchTitle, 2);
+        for (int i = 0; i < _laserSwatches.Length; i++)
+        {
+            int index = i;
+            _laserSwatches[i] = new Button
+            {
+                Width = 56,
+                Height = 24,
+                FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(2),
+            };
+            _swatchTip.SetToolTip(_laserSwatches[i], "Click: on/off. Right-click: pick any color.");
+            _laserSwatches[i].Click += (_, _) =>
+            {
+                Appearance.SetLaserColor(index, !Appearance.IsLaserColorOn(index));
+                UpdateLaserSwatches();
+            };
+            _laserSwatches[i].MouseUp += (_, e) =>
+            {
+                if (e.Button == MouseButtons.Right)
+                {
+                    PickLaserColor(index);
+                }
+            };
+            laserSwatchGrid.Controls.Add(_laserSwatches[i], i % 2, i / 2 + 1);
+        }
+
+        UpdateLaserSwatches();
+        var swatchColumn = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        swatchColumn.Controls.Add(swatchGrid);
+        swatchColumn.Controls.Add(laserSwatchGrid);
         var root = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
         var leftColumn = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         var bubbleRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
@@ -456,11 +599,29 @@ internal sealed class AppearanceForm : Form
         karrahhtruRow.Controls.Add(new Label { Text = "karrahhtru", AutoSize = true, Width = 90 });
         karrahhtruRow.Controls.Add(_karrahhtruSlider);
         karrahhtruRow.Controls.Add(_karrahhtruValue);
+        var flameRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+        _flameSlider.Value = Appearance.FlameAmount;
+        flameRow.Controls.Add(new Label { Text = "Flame", AutoSize = true, Width = 90 });
+        flameRow.Controls.Add(_flameSlider);
+        flameRow.Controls.Add(_flameValue);
+        var laserRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+        _laserSlider.Value = Appearance.LaserAmount;
+        laserRow.Controls.Add(new Label { Text = "Lasers", AutoSize = true, Width = 90 });
+        laserRow.Controls.Add(_laserSlider);
+        laserRow.Controls.Add(_laserValue);
+        var laserStyleRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+        laserStyleRow.Controls.Add(new Label { Text = "Laser style", AutoSize = true, Width = 90 });
+        laserStyleRow.Controls.Add(_laserPrev);
+        laserStyleRow.Controls.Add(_laserLabel);
+        laserStyleRow.Controls.Add(_laserNext);
         leftColumn.Controls.Add(bubbleRow);
         leftColumn.Controls.Add(karrahhtruRow);
+        leftColumn.Controls.Add(flameRow);
+        leftColumn.Controls.Add(laserRow);
+        leftColumn.Controls.Add(laserStyleRow);
         leftColumn.Controls.Add(layout);
         root.Controls.Add(leftColumn);
-        root.Controls.Add(swatchGrid);
+        root.Controls.Add(swatchColumn);
         Controls.Add(root);
 
         _bubbleSlider.ValueChanged += (_, _) =>
@@ -476,6 +637,23 @@ internal sealed class AppearanceForm : Form
             _karrahhtruValue.Text = $"{_karrahhtruSlider.Value}%";
         };
         _karrahhtruValue.Text = $"{_karrahhtruSlider.Value}%";
+
+        _flameSlider.ValueChanged += (_, _) =>
+        {
+            Appearance.SetFlame(_flameSlider.Value);
+            _flameValue.Text = $"{_flameSlider.Value}%";
+        };
+        _flameValue.Text = $"{_flameSlider.Value}%";
+
+        _laserSlider.ValueChanged += (_, _) =>
+        {
+            Appearance.SetLasers(_laserSlider.Value);
+            _laserValue.Text = $"{_laserSlider.Value}%";
+        };
+        _laserValue.Text = $"{_laserSlider.Value}%";
+        _laserPrev.Click += (_, _) => StepLaser(-1);
+        _laserNext.Click += (_, _) => StepLaser(1);
+        UpdateLaserLabel();
 
         _opacitySlider.ValueChanged += (_, _) => Apply();
         _directionBox.SelectedIndexChanged += (_, _) => Apply();
@@ -519,6 +697,33 @@ internal sealed class AppearanceForm : Form
         {
             Appearance.SetMixPaletteColor(index, dialog.Color);
             UpdateSwatches();
+        }
+    }
+
+    // Same look as the mix swatches: white border when on, thin dark border when off.
+    private void UpdateLaserSwatches()
+    {
+        for (int i = 0; i < _laserSwatches.Length; i++)
+        {
+            bool on = Appearance.IsLaserColorOn(i);
+            _laserSwatches[i].BackColor = Appearance.LaserColor(i);
+            _laserSwatches[i].FlatAppearance.BorderSize = on ? 3 : 1;
+            _laserSwatches[i].FlatAppearance.BorderColor = on ? Color.White : Color.FromArgb(70, 70, 70);
+        }
+    }
+
+    private void PickLaserColor(int index)
+    {
+        using var dialog = new ColorDialog
+        {
+            FullOpen = true,
+            AnyColor = true,
+            Color = Appearance.LaserColor(index),
+        };
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+        {
+            Appearance.SetLaserPaletteColor(index, dialog.Color);
+            UpdateLaserSwatches();
         }
     }
 
@@ -584,6 +789,18 @@ internal sealed class AppearanceForm : Form
     private void UpdateGlassLabel()
     {
         _glassLabel.Text = $"Glass {Appearance.GlassSeed + 1} of {MetalTexture.GlassCount}";
+    }
+
+    private void StepLaser(int step)
+    {
+        int count = Lasers.StyleCount;
+        Appearance.SetLaserStyle((Appearance.LaserStyle + step + count) % count);
+        UpdateLaserLabel();
+    }
+
+    private void UpdateLaserLabel()
+    {
+        _laserLabel.Text = $"Style {Appearance.LaserStyle + 1} of {Lasers.StyleCount}";
     }
 
     private void UpdateOpacityLabel()

@@ -99,7 +99,7 @@ internal sealed class LayerApp : ApplicationContext
 
     private void RenderBubbles()
     {
-        if (Appearance.BubbleAmount <= 0 && Appearance.KarrahhtruAmount <= 0)
+        if (Appearance.BubbleAmount <= 0 && Appearance.KarrahhtruAmount <= 0 && Appearance.FlameAmount <= 0)
         {
             return;
         }
@@ -793,10 +793,12 @@ internal sealed class BarForm : Form
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                 g.Clear(Color.Transparent);
+                Flame.Draw(g, width, height, Appearance.FlameAmount);
                 DrawBackground(g, width, height);
                 DrawEdgeStrips(g, width, height);
                 DrawBubbles(g, width, height);
                 DrawKarrahhtru(g, width, height);
+                Lasers.Draw(g, width, height, Appearance.LaserAmount, Appearance.LaserStyle, Appearance.EnabledLaserColors());
                 DrawWeather(g);
                 DrawNotifications(g);
                 DrawStart(g);
