@@ -1030,8 +1030,9 @@ internal sealed class BarForm : Form
         g.DrawImageUnscaled(KarrahhtruBitmap(width, height, Appearance.KarrahhtruAmount), 0, 0);
     }
 
-    // Neutral overlay, cached by size and strength. Vertical pipe bands repeat across the bar and fade toward
-    // the bottom, a 45 degree sheen runs down and to the right, and the corners are darkened so the bar reads as rounded.
+    // Neutral overlay, cached by size and strength. One horizontal pipe runs the full width of the bar (highlight
+    // near the top third, shadow toward the bottom), a 45 degree sheen runs down and to the right, and the corners
+    // are darkened so the bar reads as rounded.
     private static Bitmap KarrahhtruBitmap(int width, int height, int amount)
     {
         string key = $"{width}|{height}|{amount}";
@@ -1052,14 +1053,13 @@ internal sealed class BarForm : Form
 
         double strength = amount / 100.0;
         double radius = height * 0.5;
-        const double pitch = 26;
         var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
         for (int y = 0; y < height; y++)
         {
             double v = y / (double)Math.Max(1, height - 1);
+            double pipe = Math.Cos(2 * Math.PI * (v - 0.3));
             for (int x = 0; x < width; x++)
             {
-                double pipe = Math.Cos(2 * Math.PI * x / pitch) * (1.0 - 0.4 * v);
                 double diagonal = (x - y + height) / (double)(width + height);
                 double sheen = Math.Exp(-Math.Pow(diagonal - 0.35, 2) / 0.006);
                 double shade = 0.5 * pipe + 0.8 * sheen;
