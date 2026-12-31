@@ -541,7 +541,7 @@ internal static class PinnedShortcuts
 
 internal sealed class BarForm : Form
 {
-    private const int BaseHeight = 48;
+    private const int BaseHeight = 50;
 
     private readonly Font _badgeFont;
     private readonly List<(Rectangle Rect, Group Group)> _groupRects = new();
@@ -724,6 +724,7 @@ internal sealed class BarForm : Form
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                 g.Clear(Color.Transparent);
                 DrawBackground(g, width, height);
+                DrawEdgeStrips(g, width, height);
                 DrawWeather(g);
                 DrawNotifications(g);
                 DrawStart(g);
@@ -872,6 +873,63 @@ internal sealed class BarForm : Form
             g.FillRectangle(sheen, rect);
         }
 
+    }
+
+    private static void DrawEdgeStrips(Graphics g, int width, int height)
+    {
+        Color accent = Appearance.MainColor;
+        g.DrawImageUnscaled(EdgeStripBitmap(width, accent, outerIsTop: true), 0, 0);
+        g.DrawImageUnscaled(EdgeStripBitmap(width, accent, outerIsTop: false), 0, height - EdgeStripHeight);
+    }
+
+    private const int EdgeStripHeight = 3;
+    private static readonly Dictionary<string, Bitmap> EdgeStripCache = new();
+
+    // Fully opaque 3 px strip: each pixel blends the horizontal layer (gray, chosen color, gray)
+    // with the vertical layer (chosen color on the outer edge fading to gray inward).
+    private static Bitmap EdgeStripBitmap(int width, Color accent, bool outerIsTop)
+    {
+        string key = $"{width}|{accent.ToArgb()}|{outerIsTop}";
+        if (EdgeStripCache.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        if (EdgeStripCache.Count > 8)
+        {
+            foreach (var old in EdgeStripCache.Values)
+            {
+                old.Dispose();
+            }
+
+            EdgeStripCache.Clear();
+        }
+
+        var gray = Color.FromArgb(128, 128, 128);
+        var bitmap = new Bitmap(Math.Max(1, width), EdgeStripHeight, PixelFormat.Format32bppArgb);
+        for (int x = 0; x < bitmap.Width; x++)
+        {
+            double t = bitmap.Width == 1 ? 0 : x / (double)(bitmap.Width - 1);
+            Color horizontal = t < 0.5
+                ? Blend(gray, accent, t * 2)
+                : Blend(accent, gray, (t - 0.5) * 2);
+
+            for (int y = 0; y < EdgeStripHeight; y++)
+            {
+                int fromOuter = outerIsTop ? y : EdgeStripHeight - 1 - y;
+                Color vertical = Blend(accent, gray, fromOuter / (double)(EdgeStripHeight - 1));
+                bitmap.SetPixel(x, y, Blend(horizontal, vertical, 0.5));
+            }
+        }
+
+        EdgeStripCache[key] = bitmap;
+        return bitmap;
+    }
+
+    private static Color Blend(Color from, Color to, double amount)
+    {
+        int Mix(int a, int b) => (int)Math.Round(a + (b - a) * amount);
+        return Color.FromArgb(Mix(from.R, to.R), Mix(from.G, to.G), Mix(from.B, to.B));
     }
 
     private void DrawWeather(Graphics g)
