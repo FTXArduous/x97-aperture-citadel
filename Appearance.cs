@@ -27,6 +27,8 @@ internal static class Appearance
 
     public static GradientDirection Direction { get; private set; } = GradientDirection.Horizontal;
 
+    public static bool StrobeEnabled { get; private set; }
+
     public static event Action? Changed;
 
     public static void Update(int opacity, Color mainColor, GradientDirection direction)
@@ -34,6 +36,13 @@ internal static class Appearance
         Opacity = Math.Clamp(opacity, 0, 255);
         MainColor = mainColor;
         Direction = direction;
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static void SetStrobe(bool enabled)
+    {
+        StrobeEnabled = enabled;
         Save();
         Changed?.Invoke();
     }
@@ -74,6 +83,9 @@ internal static class Appearance
                     case "direction" when Enum.TryParse(parts[1], out GradientDirection direction):
                         Direction = direction;
                         break;
+                    case "strobe":
+                        StrobeEnabled = parts[1].Trim() == "1";
+                        break;
                 }
             }
         }
@@ -91,6 +103,7 @@ internal static class Appearance
             $"opacity={Opacity}",
             $"color={MainColor.R},{MainColor.G},{MainColor.B}",
             $"direction={Direction}",
+            $"strobe={(StrobeEnabled ? 1 : 0)}",
         });
     }
 }
@@ -103,6 +116,7 @@ internal sealed class AppearanceForm : Form
     private readonly Label _opacityValue = new() { AutoSize = true };
     private readonly Button _colorButton = new() { Text = "Main color...", Width = 130 };
     private readonly ComboBox _directionBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
+    private readonly CheckBox _strobeBox = new() { Text = "On", AutoSize = true };
     private Color _mainColor;
 
     private AppearanceForm()
@@ -138,10 +152,15 @@ internal sealed class AppearanceForm : Form
         layout.Controls.Add(_colorButton, 1, 1);
         layout.Controls.Add(new Label { Text = "Gradient", AutoSize = true }, 0, 2);
         layout.Controls.Add(_directionBox, 1, 2);
+        layout.Controls.Add(new Label { Text = "Clock strobe", AutoSize = true }, 0, 3);
+        _strobeBox.ForeColor = Color.White;
+        _strobeBox.Checked = Appearance.StrobeEnabled;
+        layout.Controls.Add(_strobeBox, 1, 3);
         Controls.Add(layout);
 
         _opacitySlider.ValueChanged += (_, _) => Apply();
         _directionBox.SelectedIndexChanged += (_, _) => Apply();
+        _strobeBox.CheckedChanged += (_, _) => Appearance.SetStrobe(_strobeBox.Checked);
         _colorButton.Click += (_, _) => PickColor();
         UpdateOpacityLabel();
         UpdateColorButton();

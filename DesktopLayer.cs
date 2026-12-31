@@ -48,6 +48,7 @@ internal sealed class LayerApp : ApplicationContext
     private ShellTiming? _timing;
     private FileVerifier? _verifier;
     private readonly System.Windows.Forms.Timer _weatherTimer = new() { Interval = 15 * 60 * 1000 };
+    private readonly System.Windows.Forms.Timer _strobeTimer = new() { Interval = 1000 / 24 };
     private readonly PreviewForm _preview;
     private readonly NewDesktopTip _newDesktopTip;
     private readonly HashSet<int> _pressed = new();
@@ -73,6 +74,20 @@ internal sealed class LayerApp : ApplicationContext
         _hoverTimer.Tick += (_, _) => UpdateHover();
         _trayTimer.Tick += (_, _) => ScanTray();
         _weatherTimer.Tick += async (_, _) => await RefreshWeatherAsync();
+        _strobeTimer.Tick += (_, _) => RenderStrobe();
+    }
+
+    private void RenderStrobe()
+    {
+        if (!Appearance.StrobeEnabled)
+        {
+            return;
+        }
+
+        foreach (var bar in _bars)
+        {
+            bar.Render();
+        }
     }
 
     public void Start(double? seconds)
@@ -122,6 +137,7 @@ internal sealed class LayerApp : ApplicationContext
         _hoverTimer.Start();
         _trayTimer.Start();
         _weatherTimer.Start();
+        _strobeTimer.Start();
         _ = RefreshWeatherAsync();
     }
 
@@ -212,6 +228,7 @@ internal sealed class LayerApp : ApplicationContext
         _hoverTimer.Stop();
         _trayTimer.Stop();
         _weatherTimer.Stop();
+        _strobeTimer.Stop();
         _timing?.Dispose();
         _timing = null;
         _verifier?.Dispose();
@@ -1084,6 +1101,15 @@ internal sealed class BarForm : Form
         float top = _clockRect.Y + (_clockRect.Height - (timeSize.Height + dateSize.Height)) / 2f;
         g.DrawString(timeText, timeFont, brush, new RectangleF(_clockRect.X, top, _clockRect.Width, timeSize.Height), format);
         g.DrawString(dateText, dateFont, brush, new RectangleF(_clockRect.X, top + timeSize.Height, _clockRect.Width, dateSize.Height), format);
+
+        if (Appearance.StrobeEnabled)
+        {
+            float blockWidth = Math.Max(timeSize.Width, dateSize.Width);
+            float blockLeft = _clockRect.X + (_clockRect.Width - blockWidth) / 2f;
+            float blockBottom = top + timeSize.Height + dateSize.Height;
+            var strobeRect = new Rectangle((int)blockLeft - S(12), (int)blockBottom - S(3), S(10), S(3));
+            ClockStrobe.Draw(g, strobeRect);
+        }
     }
 
     private void DrawSettingsGlyph(Graphics g)
